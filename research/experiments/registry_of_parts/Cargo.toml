@@ -1,0 +1,9 @@
+# An experiment, not the product: see registry.rs. From this folder: cargo test
+[package]
+name = "registry_of_parts"
+version = "0.0.0"
+edition = "2024"
+build = "build.rs"
+
+[lib]
+path = "lib.rs"

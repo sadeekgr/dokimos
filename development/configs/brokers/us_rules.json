@@ -1,0 +1,10 @@
+{
+  "name": "us_rules",
+  "currency": "USD",
+  "fills_in": {"pre-market": [], "regular": ["market", "limit", "stop"], "after-hours": []},
+  "margin": {"by_percentage": {
+    "percentage_for_a_purchase": 50, "percentage_while_held": 25, "least_own_money_to_borrow": 2000,
+    "percentage_for_a_short_sale": 50, "percentage_while_short": 30, "least_own_money_to_sell_short": 2000
+  }},
+  "short_selling": "always"
+}

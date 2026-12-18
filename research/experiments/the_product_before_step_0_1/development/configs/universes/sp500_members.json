@@ -1,0 +1,5 @@
+{
+  "name": "sp500_members",
+  "dataset": "sp500",
+  "stays": "sp500_membership"
+}

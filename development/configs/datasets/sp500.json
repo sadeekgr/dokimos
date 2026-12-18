@@ -1,0 +1,92 @@
+{
+  "name": "sp500",
+  "subjects_table": "securities",
+  "subjects_column": "security",
+  "currency_column": "currency",
+  "sessions": "sessions",
+  "ticks": [[0, 0.0001], [1, 0.01]],
+  "stays": [
+    {
+      "name": "sp500_membership",
+      "subject": "security",
+      "first_day": "first_day",
+      "last_day": "last_day",
+      "first_day_known_at": "first_day_known_at",
+      "last_day_known_at": "last_day_known_at"
+    }
+  ],
+  "events": [
+    {
+      "name": "splits", "subject": "security", "takes_effect": "ex_date", "known_at": "known_at",
+      "values": ["new_shares_per_old_share"],
+      "holder_gets": {"units_for_each_held": "new_shares_per_old_share"}
+    },
+    {
+      "name": "spin_offs", "subject": "security", "takes_effect": "ex_date", "known_at": "known_at",
+      "values": ["received_ticker", "received_security", "received_shares_per_share_held", "pay_date"],
+      "known_later": [
+        {"values": ["received_price"], "when_empty": "the end of the day's hours", "day": "received_price_day", "served_from": "received_price_served_from"}
+      ],
+      "holder_gets": {"units_of_another": "received_shares_per_share_held", "price_of_one_of_them": "received_price", "other": "received_security", "paid_on": "pay_date"}
+    },
+    {
+      "name": "cash_dividends", "subject": "security", "takes_effect": "ex_date", "known_at": "known_at",
+      "values": ["cash_per_share", "currency", "pay_date"],
+      "holder_gets": {"cash": "cash_per_share", "paid_on": "pay_date"}
+    },
+    {
+      "name": "stock_dividends", "subject": "security", "takes_effect": "ex_date", "known_at": "known_at",
+      "values": ["shares_paid_per_share_held"],
+      "holder_gets": {"units_added_to_each_held": "shares_paid_per_share_held"}
+    },
+    {
+      "name": "exits", "subject": "security", "takes_effect": "effective_date", "known_at": "known_at",
+      "values": ["cash_per_share", "received_ticker", "received_security", "received_shares_per_share_held", "pay_date", "buyer_ticker", "buyer_security"],
+      "known_later": [
+        {"values": ["received_price"], "when_empty": "the end of the day's hours", "day": "received_price_day", "served_from": "received_price_served_from"}
+      ],
+      "holder_gets": {
+        "unit_is_given_up": true, "cash": "cash_per_share",
+        "units_of_another": "received_shares_per_share_held", "price_of_one_of_them": "received_price", "other": "received_security",
+        "paid_on": "pay_date"
+      }
+    }
+  ],
+  "series": [
+    {
+      "name": "bars_1min",
+      "interval": "1min",
+      "subject": "security",
+      "time": "start",
+      "start": "start",
+      "session_type_from": "start",
+      "price_at_its_start": "open",
+      "price_at_its_highest": "high",
+      "price_at_its_lowest": "low",
+      "price_at_its_end": "close",
+      "length": {"minutes": 1},
+      "known_by": {"after_its_slot_ends": {"minutes": 0}},
+      "known_times": [
+        {"values": ["open", "high", "low", "close", "volume", "trades"], "column": "start", "step": {"minutes": 1}}
+      ]
+    },
+    {
+      "name": "bars_1day",
+      "interval": "1day",
+      "subject": "security",
+      "time": "day",
+      "start": "start",
+      "day": "day",
+      "price_at_its_start": "open",
+      "price_at_its_highest": "high",
+      "price_at_its_lowest": "low",
+      "price_at_its_end": "close",
+      "end": "end",
+      "known_by": "the end of the day's hours",
+      "known_times": [
+        {"values": ["open"], "column": "open_known_at", "when_empty": "the end of the day's hours", "served_from": "open_served_from"},
+        {"values": ["high", "low", "close", "volume"], "column": "close_known_at", "when_empty": "the end of the day's hours", "served_from": "close_served_from"}
+      ]
+    }
+  ]
+}

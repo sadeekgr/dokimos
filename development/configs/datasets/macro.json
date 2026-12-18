@@ -1,0 +1,11 @@
+{
+  "name": "macro",
+  "subjects_table": "series",
+  "subjects_column": "series",
+  "undated": [
+    {"name": "series", "subject": "series", "values": ["title", "frequency", "units", "seasonal_adjustment"]}
+  ],
+  "revised": [
+    {"name": "observations", "subject": "series", "period": "period", "known_at": "known_at", "values": ["value", "released_on"]}
+  ]
+}

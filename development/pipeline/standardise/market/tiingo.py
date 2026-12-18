@@ -2,17 +2,19 @@ import polars as pl
 
 from pipeline.shared.market.bar_tables import CLOSE, DAY, HIGH, LOW, OPEN, SOURCE_DAILY_BARS, TICKER, VOLUME
 from pipeline.shared.market.corporate_action_tables import CASH_PER_SHARE, EX_DATE, NEW_SHARES, OLD_SHARES, SOURCE_CASH_DIVIDENDS, SOURCE_SPLITS
+from pipeline.shared.market.security_tables import LAST_TICKER
 from pipeline.standardise.raw_dataset import RawDataset
 
 
 def date_from_tiingo_text(column_name):
-    # Tiingo writes the trading day as 2021-01-04T00:00:00.000Z. It is a calendar date, not a moment:
-    # moved to New York time it would become the evening of the day before. So the date is read as written.
+    # Tiingo writes the trading day as 2021-01-04T00:00:00.000Z: a calendar date, not a moment.
     return pl.col(column_name).str.to_date("%Y-%m-%dT00:00:00.000Z")
 
 
 class TiingoDailyBars(RawDataset):
     table = SOURCE_DAILY_BARS
+    ticker_meaning = LAST_TICKER
+    vendor = "tiingo"
     folder = "tiingo/bars_1day"
     file_pattern = "symbol=*.parquet"
     columns = {
@@ -29,8 +31,22 @@ class TiingoDailyBars(RawDataset):
         return rows.with_columns(date_from_tiingo_text(DAY))
 
 
+class TiingoDailyBarsSplitAndDividendAdjusted(TiingoDailyBars):
+    restates_prices_at_splits = True
+    columns = {
+        **TiingoDailyBars.columns,
+        OPEN: ("adjOpen", pl.Float64),
+        HIGH: ("adjHigh", pl.Float64),
+        LOW: ("adjLow", pl.Float64),
+        CLOSE: ("adjClose", pl.Float64),
+        VOLUME: ("adjVolume", pl.Float64),
+    }
+
+
 class TiingoCashDividends(RawDataset):
     table = SOURCE_CASH_DIVIDENDS
+    ticker_meaning = LAST_TICKER
+    vendor = "tiingo"
     folder = "tiingo/bars_1day"
     file_pattern = "symbol=*.parquet"
     columns = {
@@ -46,6 +62,8 @@ class TiingoCashDividends(RawDataset):
 
 class TiingoSplits(RawDataset):
     table = SOURCE_SPLITS
+    ticker_meaning = LAST_TICKER
+    vendor = "tiingo"
     folder = "tiingo/bars_1day"
     file_pattern = "symbol=*.parquet"
     columns = {

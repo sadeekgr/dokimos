@@ -1,0 +1,4 @@
+{
+  "name": "regular_session",
+  "fills_in": {"pre-market": [], "regular": ["market", "limit", "stop"], "after-hours": []}
+}

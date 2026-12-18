@@ -4,6 +4,7 @@ import polars as pl
 
 from pipeline.shared.market.bar_tables import CLOSE, DAY, HIGH, LOW, MARKET_TIME_ZONE, OPEN, SOURCE_DAILY_BARS, SOURCE_MINUTE_BARS, START, TICKER, TRADES, VOLUME
 from pipeline.shared.market.corporate_action_tables import BUYER_CUSIP, BUYER_TICKER, CASH_PER_SHARE, CUSIP, EFFECTIVE_DATE, EX_DATE, KIND, NEW_CUSIP, NEW_SHARES, NEW_TICKER, OLD_SHARES, PAY_DATE, RECEIVED_CUSIP, RECEIVED_SHARES, RECEIVED_TICKER, RENAME, SHARES_HELD, SHARES_PAID_PER_SHARE_HELD, SOURCE_CASH_DIVIDENDS, SOURCE_MERGERS, SOURCE_RECORD_ID, SOURCE_SECURITY_LINKS, SOURCE_SPIN_OFFS, SOURCE_SPLITS, SOURCE_STOCK_DIVIDENDS, SOURCE_UNIT_SPLITS, WHEN_ISSUED_TO_REGULAR
+from pipeline.shared.market.security_tables import TICKER_OF_THE_DAY, TICKER_OF_THE_DAY_FOR_RECORDS
 from pipeline.standardise.raw_dataset import RawDataset, months_between
 
 
@@ -13,6 +14,8 @@ def time_from_alpaca_text(column_name):
 
 class AlpacaMinuteBars(RawDataset):
     table = SOURCE_MINUTE_BARS
+    ticker_meaning = TICKER_OF_THE_DAY
+    vendor = "alpaca"
     folder = "alpaca/bars_1min"
     file_pattern = "month={month}/*.parquet"
     columns = {
@@ -27,8 +30,7 @@ class AlpacaMinuteBars(RawDataset):
     }
 
     def months_to_open(self, first_day, last_day):
-        # Alpaca puts a bar in the month folder of its UTC time. 19:30 in New York on 30 Nov
-        # is 00:30 UTC on 1 Dec, so that bar is in December's folder: open the next month too.
+        # Alpaca files a bar under the month of its UTC time: 19:30 in New York on 30 Nov is in December's folder.
         return months_between(first_day, last_day + timedelta(days=1))
 
     def convert(self, rows):
@@ -37,6 +39,8 @@ class AlpacaMinuteBars(RawDataset):
 
 class AlpacaDailyBars(RawDataset):
     table = SOURCE_DAILY_BARS
+    ticker_meaning = TICKER_OF_THE_DAY
+    vendor = "alpaca"
     folder = "alpaca/bars_1day"
     file_pattern = "*.parquet"
     columns = {
@@ -57,6 +61,8 @@ class AlpacaDailyBars(RawDataset):
 
 class AlpacaCashDividends(RawDataset):
     table = SOURCE_CASH_DIVIDENDS
+    ticker_meaning = TICKER_OF_THE_DAY_FOR_RECORDS
+    vendor = "alpaca"
     folder = "alpaca/corporate_actions"
     file_pattern = "cash_dividends.parquet"
     columns = {
@@ -71,6 +77,8 @@ class AlpacaCashDividends(RawDataset):
 
 class AlpacaForwardSplits(RawDataset):
     table = SOURCE_SPLITS
+    ticker_meaning = TICKER_OF_THE_DAY_FOR_RECORDS
+    vendor = "alpaca"
     folder = "alpaca/corporate_actions"
     file_pattern = "forward_splits.parquet"
     columns = {
@@ -85,6 +93,8 @@ class AlpacaForwardSplits(RawDataset):
 
 class AlpacaReverseSplits(RawDataset):
     table = SOURCE_SPLITS
+    ticker_meaning = TICKER_OF_THE_DAY_FOR_RECORDS
+    vendor = "alpaca"
     folder = "alpaca/corporate_actions"
     file_pattern = "reverse_splits.parquet"
     columns = {
@@ -100,6 +110,8 @@ class AlpacaReverseSplits(RawDataset):
 
 class AlpacaStockDividends(RawDataset):
     table = SOURCE_STOCK_DIVIDENDS
+    ticker_meaning = TICKER_OF_THE_DAY_FOR_RECORDS
+    vendor = "alpaca"
     folder = "alpaca/corporate_actions"
     file_pattern = "stock_dividends.parquet"
     columns = {
@@ -113,6 +125,8 @@ class AlpacaStockDividends(RawDataset):
 
 class AlpacaSpinOffs(RawDataset):
     table = SOURCE_SPIN_OFFS
+    ticker_meaning = TICKER_OF_THE_DAY_FOR_RECORDS
+    vendor = "alpaca"
     folder = "alpaca/corporate_actions"
     file_pattern = "spin_offs.parquet"
     columns = {
@@ -132,8 +146,18 @@ def empty_text_as_no_value(column_name):
     return pl.when(pl.col(column_name) == "").then(None).otherwise(pl.col(column_name)).alias(column_name)
 
 
+# In a merger paid in shares Alpaca names in one field what is received, which is the buyer's own share. Where a
+# right is received it names the right there, by a code that holds a digit (931CVR013): no buyer is named then.
+# No ticker of a share holds a digit; one that did would lose its buyer here.
+def buyer_where_its_symbol_is_a_ticker():
+    symbol_is_a_code = pl.col(BUYER_TICKER).str.contains("[0-9]")
+    return [pl.when(symbol_is_a_code).then(None).otherwise(pl.col(name)).alias(name) for name in (BUYER_TICKER, BUYER_CUSIP)]
+
+
 class AlpacaCashMergers(RawDataset):
     table = SOURCE_MERGERS
+    ticker_meaning = TICKER_OF_THE_DAY_FOR_RECORDS
+    vendor = "alpaca"
     folder = "alpaca/corporate_actions"
     file_pattern = "cash_mergers.parquet"
     columns = {
@@ -148,11 +172,13 @@ class AlpacaCashMergers(RawDataset):
     }
 
     def convert(self, rows):
-        return rows.with_columns(empty_text_as_no_value(BUYER_TICKER))
+        return rows.with_columns(empty_text_as_no_value(BUYER_TICKER)).with_columns(buyer_where_its_symbol_is_a_ticker())
 
 
 class AlpacaStockMergers(RawDataset):
     table = SOURCE_MERGERS
+    ticker_meaning = TICKER_OF_THE_DAY_FOR_RECORDS
+    vendor = "alpaca"
     folder = "alpaca/corporate_actions"
     file_pattern = "stock_mergers.parquet"
     columns = {
@@ -170,11 +196,13 @@ class AlpacaStockMergers(RawDataset):
     }
 
     def convert(self, rows):
-        return rows.with_columns(empty_text_as_no_value(BUYER_TICKER), empty_text_as_no_value(RECEIVED_TICKER))
+        return rows.with_columns(empty_text_as_no_value(BUYER_TICKER), empty_text_as_no_value(RECEIVED_TICKER)).with_columns(buyer_where_its_symbol_is_a_ticker())
 
 
 class AlpacaStockAndCashMergers(RawDataset):
     table = SOURCE_MERGERS
+    ticker_meaning = TICKER_OF_THE_DAY_FOR_RECORDS
+    vendor = "alpaca"
     folder = "alpaca/corporate_actions"
     file_pattern = "stock_and_cash_mergers.parquet"
     columns = {
@@ -193,11 +221,13 @@ class AlpacaStockAndCashMergers(RawDataset):
     }
 
     def convert(self, rows):
-        return rows.with_columns(empty_text_as_no_value(BUYER_TICKER), empty_text_as_no_value(RECEIVED_TICKER))
+        return rows.with_columns(empty_text_as_no_value(BUYER_TICKER), empty_text_as_no_value(RECEIVED_TICKER)).with_columns(buyer_where_its_symbol_is_a_ticker())
 
 
 class AlpacaUnitSplitNewSecurities(RawDataset):
     table = SOURCE_UNIT_SPLITS
+    ticker_meaning = TICKER_OF_THE_DAY_FOR_RECORDS
+    vendor = "alpaca"
     folder = "alpaca/corporate_actions"
     file_pattern = "unit_splits.parquet"
     columns = {
@@ -215,6 +245,8 @@ class AlpacaUnitSplitNewSecurities(RawDataset):
 
 class AlpacaUnitSplitAlternateSecurities(RawDataset):
     table = SOURCE_UNIT_SPLITS
+    ticker_meaning = TICKER_OF_THE_DAY_FOR_RECORDS
+    vendor = "alpaca"
     folder = "alpaca/corporate_actions"
     file_pattern = "unit_splits.parquet"
     columns = {
@@ -232,6 +264,8 @@ class AlpacaUnitSplitAlternateSecurities(RawDataset):
 
 class AlpacaNameChanges(RawDataset):
     table = SOURCE_SECURITY_LINKS
+    ticker_meaning = TICKER_OF_THE_DAY_FOR_RECORDS
+    vendor = "alpaca"
     folder = "alpaca/corporate_actions"
     file_pattern = "name_changes.parquet"
     # Alpaca states only the day it processed the change, which is not always the day the change took effect.

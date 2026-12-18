@@ -6,7 +6,7 @@ from pipeline.shared.market.bar_tables import DAY, TICKER
 from pipeline.shared.market.corporate_action_tables import EFFECTIVE_DATE, KIND, NEW_TICKER, RENAME
 from pipeline.shared.market.security_tables import (
     FIRST_DAY, FIRST_DAY_KNOWN_AT, FIRST_DAY_RESTS_ON_SILENCE, LAST_DAY, LAST_DAY_KNOWN_AT, LAST_DAY_RESTS_ON_SILENCE,
-    RENAME_DAY_DIFFERS_FROM_RECORD, SECURITIES, SECURITY, TICKER_HISTORY,
+    CURRENCY, RENAME_DAY_DIFFERS_FROM_RECORD, SECURITIES, SECURITY, SECURITY_KIND, TICKER_HISTORY,
 )
 from pipeline.shared.table import DOUBTS
 
@@ -32,11 +32,10 @@ def tickers_reached_through_renames(tickers, links):
 
 
 def renames_dated_from_the_bars(days, links):
-    # A record's date can be late (IIVI to COHR is dated 2022-10-18; COHR traded from 2022-09-08). So the day is
-    # taken from the bars: the new ticker's first traded day after the old ticker's last one before the record's
-    # date. This corrects a late date only if the old ticker stops trading. If another security takes the old
-    # ticker on the same day (IAC in 2020), the bars cannot show the day and the record's date stands.
-    # A rename whose new ticker never trades after that keeps an empty rename day, so that it can be counted.
+    # A record's date can be late (IIVI to COHR is dated 2022-10-18; COHR traded from 2022-09-08), so the day is taken
+    # from the bars, but only where the old ticker stops trading: where another security takes it on the same day
+    # (IAC in 2020), the record's date stands.
+    # A rename whose new ticker never trades after it keeps an empty rename day, so that it can be counted.
     renames = renames_to_another_ticker(links).select(TICKER, NEW_TICKER, EFFECTIVE_DATE).unique()
     days = days.sort(DAY)
 
@@ -58,17 +57,12 @@ def renames_dated_from_the_bars(days, links):
     return renames.select(TICKER, NEW_TICKER, EFFECTIVE_DATE, RENAME_DAY)
 
 
-# What ticker_stretches assumes, and where it can go wrong:
-# - A ticker that is silent for sessions_of_silence_that_separate sessions or more and then trades again has changed
-#   hands. No length is safe: in 2020 Luckin Coffee (LK) did not trade for 30 sessions and stayed one company, and
-#   AI went from one company to an unrelated one in 31. So each stretch keeps the silent sessions before it, and a
-#   first or last day that rests on a silence alone is marked.
-# - A ticker can also change hands with no silence at all (CB in 2016, IAC in 2020, DOC in 2024). Only a rename
-#   record shows that. Where the records miss one, two securities stay in one stretch.
-# - A session is a day on which any of the tickers given traded, so the days must hold a ticker that trades every day.
-# - A start or an end is known only with that many sessions of bars before or after it; otherwise its day stays empty.
-# To do: take who held a ticker on a day from a source that states it (Massive's ticker list by date, the SEC's
-# Form 25), and keep silence as a check only.
+# A ticker silent for sessions_of_silence_that_separate sessions or more, then trading again, has changed hands.
+# No length is safe: Luckin Coffee (LK) was silent for 30 sessions in 2020 and stayed one company, AI changed hands
+# in 31. So a first or last day that rests on a silence alone is marked.
+# A ticker can also change hands with no silence (CB in 2016, IAC in 2020, DOC in 2024): only a rename record shows
+# it, and where the records miss one, two securities stay in one stretch.
+# A session is a day on which any of the tickers given traded, so the days must hold a ticker that trades every day.
 def ticker_stretches(days, renames, sessions_of_silence_that_separate):
     cuts_of_the_old_ticker = renames.select(TICKER, pl.col(RENAME_DAY).alias("cut"))
     cuts_of_the_new_ticker = renames.select(pl.col(NEW_TICKER).alias(TICKER), pl.col(RENAME_DAY).alias("cut"))
@@ -152,9 +146,8 @@ def stretches_joined_into_securities(stretches, renames):
     renames = renames.join_asof(
         stretch_ends, left_on=RENAME_DAY, right_on=LAST_DAY_SEEN, by=TICKER, strategy="backward", allow_exact_matches=False, check_sortedness=False
     )
-    # A share has one ticker at a time. Two renames into one stretch, or out of one, cannot both be right,
-    # and nothing says which is. So neither is used, and both are reported. One of the two is probably right,
-    # so a true tie is lost each time: that is the price of not guessing.
+    # A share has one ticker at a time, so of two renames into one stretch, or out of one, at most one is right and
+    # nothing says which: neither is used.
     ties_two_stretches = pl.col("stretch_before").is_not_null() & pl.col("stretch_before").is_unique() & pl.col("stretch_after").is_unique()
     renames = renames.with_columns(ties_two_stretches.alias("ties_two_stretches"))
     report_renames_that_tie_nothing(renames)
@@ -197,6 +190,11 @@ def stretches_with_security_names(stretches, first_day, country):
     return stretches.join(names, on=SECURITY_NUMBER)
 
 
+def names_given_to_more_than_one_security(stretches):
+    securities_of_each_name = stretches.group_by(SECURITY).agg(pl.col(SECURITY_NUMBER).n_unique().alias("securities"))
+    return securities_of_each_name.filter(pl.col("securities") > 1).sort(SECURITY)
+
+
 def ticker_history_rows(stretches):
     doubts = pl.concat_list(
         pl.when(pl.col(FIRST_DAY).is_not_null() & pl.col(FIRST_DAY_RESTS_ON_SILENCE)).then(pl.lit(FIRST_DAY_RESTS_ON_SILENCE)),
@@ -212,8 +210,9 @@ def ticker_history_rows(stretches):
 
 
 def securities_table(ticker_history):
+    not_stated_yet = [pl.lit(None, dtype=SECURITIES.columns[column]).alias(column) for column in (SECURITY_KIND, CURRENCY)]
     no_doubts = pl.lit([], dtype=SECURITIES.columns[DOUBTS]).alias(DOUBTS)
-    return ticker_history.select(SECURITY).unique().with_columns(no_doubts).sort(SECURITIES.key)
+    return ticker_history.select(SECURITY).unique().with_columns(*not_stated_yet, no_doubts).sort(SECURITIES.key)
 
 
 def securities_and_ticker_history(traded_days, links, wanted, first_day, last_day, country, sessions_of_silence_that_separate):
@@ -223,5 +222,7 @@ def securities_and_ticker_history(traded_days, links, wanted, first_day, last_da
     stretches = stretches_joined_into_securities(stretches, renames)
     stretches = stretches_of_wanted_securities(stretches, wanted, first_day, last_day)
     stretches = stretches_with_security_names(stretches, first_day, country)
+    for name, securities in names_given_to_more_than_one_security(stretches).collect().rows():
+        print(f"identify: the name {name} is given to {securities} securities, which is a fault; they share one row of securities")
     ticker_history = ticker_history_rows(stretches)
     return securities_table(ticker_history), ticker_history

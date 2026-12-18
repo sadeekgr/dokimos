@@ -1,0 +1,9 @@
+{
+  "name": "SPY above the average of its last 30 minutes",
+  "note": "The same strategy, with each calculation stated in place.",
+  "securities": ["US:SPY@2021-01-04"],
+  "reads": {"closes": {"table": "bars_1min", "value": "close", "rows_back": 30}},
+  "decides": {"as_each_minute_of_the_session_ends": {}},
+  "holds": {"held_while_above": {"this": {"last_value": {"of": "closes", "value": "close"}}, "that": {"average": {"of": "closes", "value": "close", "rows": 30}}, "weight": 1.0}},
+  "orders": {"the_sum_at_the_market": {}}
+}

@@ -1,0 +1,15 @@
+# The build of the package development/dokimos/, its Python and its Rust together.
+# From this folder, with VIRTUAL_ENV set to .venv: .venv/Scripts/maturin.exe develop --release
+[build-system]
+requires = ["maturin==1.15.0"]
+build-backend = "maturin"
+
+[project]
+name = "dokimos"
+dynamic = ["version"]
+requires-python = ">=3.14"
+
+[tool.maturin]
+manifest-path = "Cargo.toml"
+python-source = "../../development"
+module-name = "dokimos._core"

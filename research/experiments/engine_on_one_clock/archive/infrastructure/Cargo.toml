@@ -1,0 +1,19 @@
+# An experiment, not the product: a copy of the core with the engine on one clock. Everything takes effect at the moment
+# its dataset says it is known, and nothing has an earlier moment of its own. Built beside the product and never
+# installed, as the first model is: see ../../../engine_under_the_limit/the_model.py, whose scripts take either model.
+[package]
+name = "dokimos_on_one_clock"
+version = "0.0.0"
+edition = "2024"
+build = "build.rs"
+
+[lib]
+name = "_core"
+path = "../../development/dokimos/lib.rs"
+crate-type = ["cdylib"]
+
+[dependencies]
+pyo3 = "=0.30.1"
+arrow = { version = "=60.2.0", default-features = false, features = ["ipc"] }
+pyo3-arrow = "=0.21.0"
+memmap2 = "=0.9.12"

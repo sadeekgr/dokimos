@@ -39,8 +39,7 @@ def rows_in_file(file):
     if ending == ".parquet":
         return pl.scan_parquet(file)
     if ending == ".csv":
-        # A CSV file states no types. Every column is read as text, so that Polars guesses none;
-        # column_in_stated_type then turns the text into the type the declaration states, or stops.
+        # A CSV file states no types: every column is read as text so that Polars guesses none.
         return pl.scan_csv(file, infer_schema=False)
     raise ValueError(f"{file}: no reader for a file ending in '{ending}'")
 
@@ -64,7 +63,7 @@ def read_columns(files, columns, columns_read_from_file_path=None):
 def read_and_rename_columns(files, columns, columns_read_from_file_path=None):
     rows = read_columns(files, {theirs: dtype for theirs, dtype in columns.values()}, columns_read_from_file_path)
     # One of their columns may fill two of ours (the acquirer in a merger paid in shares is both the buyer
-    # and the share received). So each of ours is taken by name; renaming would keep only one of the two.
+    # and the share received): renaming would keep only one of the two.
     ours_from_theirs = [pl.col(theirs).alias(ours) for ours, (theirs, _) in columns.items()]
     return rows.select(ours_from_theirs + list(columns_read_from_file_path or {}))
 
@@ -79,7 +78,7 @@ def column_in_stated_type(name, current_type, wanted_type):
     return column.cast(wanted_type)
 
 
-def in_table_form(rows, table, first_day, last_day, subjects=None):
+def in_table_form(rows, table, first_day, last_day, subjects=None, only_columns=None):
     if subjects is not None and table.subject_column:
         rows = rows.filter(pl.col(table.subject_column).is_in(list(subjects)))
     present = rows.collect_schema()
@@ -89,25 +88,49 @@ def in_table_form(rows, table, first_day, last_day, subjects=None):
     types = rows.collect_schema()
     rows = rows.select([column_in_stated_type(name, types[name], wanted) for name, wanted in table.columns.items()])
     if table.period_column:
-        # A row with no date belongs to no period. It is kept in every read, so that it is counted and not lost.
+        # A row with no date is kept in every read, so that it is counted and not lost.
         has_no_date = pl.col(table.period_column).is_null()
-        rows = rows.filter(pl.col(table.period_column).is_between(first_day, last_day) | has_no_date)
+        period_end = pl.col(table.period_end_column or table.period_column)
+        touches_the_period = (pl.col(table.period_column) <= last_day) & (period_end.is_null() | (period_end >= first_day))
+        rows = rows.filter(touches_the_period | has_no_date)
+    if only_columns is not None:
+        # Much faster: only what those columns need is opened.
+        return rows.select(only_columns).unique().sort(only_columns)
+    # A table whose real rows can be alike needs a column that tells them apart.
     return rows.unique().sort(table.key)
+
+
+def our_spelling_by_theirs(subjects, as_the_dataset_writes, folder):
+    theirs_by_ours = {subject: as_the_dataset_writes(subject) for subject in subjects}
+    ours_by_theirs = {}
+    for ours, theirs in theirs_by_ours.items():
+        if theirs == ours:
+            continue
+        written_like_another_subject = theirs in theirs_by_ours or list(theirs_by_ours.values()).count(theirs) > 1
+        if written_like_another_subject:
+            print(f"{folder}: {theirs} could be {ours} or another subject asked for; its rows are left as written")
+        else:
+            ours_by_theirs[theirs] = ours
+    return ours_by_theirs
 
 
 class RawDataset:
     table = None
+    vendor = None
+    restates_prices_at_splits = False
     folder = None
     file_pattern = None
     columns = None
     columns_read_from_file_path = {}
 
-    def __init__(self, raw):
+    def __init__(self, raw, files_read=None):
         self.raw = Path(raw)
+        self.files_read = files_read
 
     def months_to_open(self, first_day, last_day):
         return months_between(first_day, last_day)
 
+    # Only a month with no file is noticed: a file missing among others, or a shorter one, is not.
     def files_to_open(self, first_day, last_day):
         if "{month}" in self.file_pattern:
             return find_files_by_month(self.raw / self.folder, self.file_pattern, self.months_to_open(first_day, last_day))
@@ -116,6 +139,31 @@ class RawDataset:
     def convert(self, rows):
         return rows
 
-    def read(self, first_day, last_day, subjects=None):
-        rows = read_and_rename_columns(self.files_to_open(first_day, last_day), self.columns, self.columns_read_from_file_path)
-        return in_table_form(self.convert(rows), self.table, first_day, last_day, subjects)
+    def subject_as_written_here(self, subject):
+        return subject
+
+    def read(self, first_day, last_day, subjects=None, only_columns=None):
+        files = self.files_to_open(first_day, last_day)
+        if self.files_read is not None:
+            self.files_read.update(files)
+        rows = self.convert(read_and_rename_columns(files, self.columns, self.columns_read_from_file_path))
+        if subjects is not None and self.table.subject_column:
+            ours_by_theirs = our_spelling_by_theirs(subjects, self.subject_as_written_here, self.folder)
+            if ours_by_theirs:
+                rows = rows.with_columns(pl.col(self.table.subject_column).replace(ours_by_theirs))
+        return in_table_form(rows, self.table, first_day, last_day, subjects, only_columns)
+
+
+def vendor_of(datasets):
+    vendors = {dataset.vendor for dataset in datasets}
+    if len(vendors) != 1:
+        raise ValueError(f"the datasets of one source must be of one vendor: {[dataset.__name__ for dataset in datasets]}")
+    return vendors.pop()
+
+
+def vendors_of(datasets_by_source):
+    return {source: vendor_of(datasets) for source, datasets in datasets_by_source.items()}
+
+
+def source_restates_prices_at_splits(datasets):
+    return any(dataset.restates_prices_at_splits for dataset in datasets)

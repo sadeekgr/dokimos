@@ -1,6 +1,8 @@
 .env
 .venv/
 target/
+development/dokimos/**/*.pyd
+development/dokimos/**/*.pdb
 archive/data/
 archive/backtests/
 __pycache__/

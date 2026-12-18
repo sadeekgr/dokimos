@@ -1,0 +1,5 @@
+{
+  "name": "regular_session",
+  "currency": "USD",
+  "fills_in": {"pre-market": [], "regular": ["market", "limit", "stop"], "after-hours": []}
+}

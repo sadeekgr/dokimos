@@ -1,0 +1,18 @@
+# An experiment, not the product: a copy of the core, changed so that the engine is handed each bar only once its stretch
+# has ended. Built beside the product and never installed: see ../../the_model.py.
+[package]
+name = "dokimos_under_the_limit"
+version = "0.0.0"
+edition = "2024"
+build = "build.rs"
+
+[lib]
+name = "_core"
+path = "../../development/dokimos/lib.rs"
+crate-type = ["cdylib"]
+
+[dependencies]
+pyo3 = "=0.30.1"
+arrow = { version = "=60.2.0", default-features = false, features = ["ipc"] }
+pyo3-arrow = "=0.21.0"
+memmap2 = "=0.9.12"

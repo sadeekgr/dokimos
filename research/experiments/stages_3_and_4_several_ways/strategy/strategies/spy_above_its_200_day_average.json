@@ -1,0 +1,10 @@
+{
+  "name": "SPY above the average of its last 200 closes",
+  "note": "Hold SPY while its close is above the average of its last 200 daily closes; otherwise hold cash. Decided each session at 16:15 New York.",
+  "securities": ["US:SPY@2021-01-04"],
+  "reads": {"closes": {"table": "bars_1day", "value": "close", "rows_back": 200}},
+  "decides": {"each_session_at": {"hour": 16, "minute": 15, "every": 1}},
+  "calculations": {"last close": {"last_value": {"of": "closes", "value": "close"}}, "its average": {"average": {"of": "closes", "value": "close", "rows": 200}}},
+  "holds": {"held_while_above": {"this": "last close", "that": "its average", "weight": 1.0}},
+  "orders": {"the_sum_at_the_market": {}}
+}
